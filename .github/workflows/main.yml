@@ -31,8 +31,10 @@ jobs:
             echo "::error::ARC_PRO_TOKEN secret 未设置"; exit 1
           fi
           DATE=$(TZ=Asia/Shanghai date +%Y-%m-%d)
+          CUTOFF=$(TZ=Asia/Shanghai date -d "7 days ago" +%Y-%m-%d)
           NAME="ui-backup-$DATE"
           echo "DATE=$DATE" >> "$GITHUB_ENV"
+          echo "CUTOFF=$CUTOFF" >> "$GITHUB_ENV"
           echo "NAME=$NAME" >> "$GITHUB_ENV"
 
           node backup-ui.mjs --out "$RUNNER_TEMP/$NAME" --clean --archive
@@ -57,8 +59,25 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" \
               --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes-file notes.md --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "UI backup $DATE" --notes-file notes.md
           fi
+
+      - name: Cleanup old releases (> 7 days)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "清理早于 $CUTOFF 的旧 Release..."
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' | while IFS= read -r tag; do
+            if [[ "$tag" =~ ^backup-([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then
+              TAG_DATE="${BASH_REMATCH[1]}"
+              if [[ "$TAG_DATE" < "$CUTOFF" ]]; then
+                echo "删除旧 Release 及 Tag: $tag"
+                gh release delete "$tag" --yes --cleanup-tag --repo "$GITHUB_REPOSITORY"
+              fi
+            fi
+          done
