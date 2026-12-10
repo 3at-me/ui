@@ -1,4 +1,4 @@
-name: Arc UI daily backup
+name: UI daily backup
 
 on:
   schedule:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: arc-ui-backup
+  group: ui-backup
   cancel-in-progress: false
 
 jobs:
@@ -31,11 +31,11 @@ jobs:
             echo "::error::ARC_PRO_TOKEN secret 未设置"; exit 1
           fi
           DATE=$(TZ=Asia/Shanghai date +%Y-%m-%d)
-          NAME="arc-ui-backup-$DATE"
+          NAME="ui-backup-$DATE"
           echo "DATE=$DATE" >> "$GITHUB_ENV"
           echo "NAME=$NAME" >> "$GITHUB_ENV"
 
-          node backup-arc-ui.mjs --out "$RUNNER_TEMP/$NAME" --clean --archive
+          node backup-ui.mjs --out "$RUNNER_TEMP/$NAME" --clean --archive
 
           cd "$RUNNER_TEMP"
           sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256"
@@ -60,5 +60,5 @@ jobs:
           else
             gh release create "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Arc UI backup $DATE" --notes-file notes.md
+              --title "UI backup $DATE" --notes-file notes.md
           fi
