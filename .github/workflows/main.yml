@@ -1,0 +1,64 @@
+name: Arc UI daily backup
+
+on:
+  schedule:
+    - cron: "17 19 * * *"   # UTC 19:17 = 北京时间 03:17
+  workflow_dispatch:          # 允许手动触发
+
+permissions:
+  contents: write
+
+concurrency:
+  group: arc-ui-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run backup
+        env:
+          ARC_PRO_TOKEN: ${{ secrets.ARC_PRO_TOKEN }}
+        run: |
+          if [ -z "$ARC_PRO_TOKEN" ]; then
+            echo "::error::ARC_PRO_TOKEN secret 未设置"; exit 1
+          fi
+          DATE=$(TZ=Asia/Shanghai date +%Y-%m-%d)
+          NAME="arc-ui-backup-$DATE"
+          echo "DATE=$DATE" >> "$GITHUB_ENV"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+
+          node backup-arc-ui.mjs --out "$RUNNER_TEMP/$NAME" --clean --archive
+
+          cd "$RUNNER_TEMP"
+          sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256"
+          M="$RUNNER_TEMP/$NAME/generated/backup-manifest.json"
+          {
+            echo "同步时间: $(jq -r .syncedAt "$M")"
+            echo
+            echo '```json'
+            jq '{counts, provenanceCounts}' "$M"
+            echo '```'
+          } > notes.md
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="backup-$DATE"
+          cd "$RUNNER_TEMP"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" \
+              --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$NAME.tar.gz" "$NAME.tar.gz.sha256" \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Arc UI backup $DATE" --notes-file notes.md
+          fi
